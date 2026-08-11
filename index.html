@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<!--
+  =============================================================================
+  ConstantMVVM — View (declarative, data-bound template)
+  =============================================================================
+  The View's ONLY job is to display the ViewModel's state and forward user
+  gestures to its commands. Notice what is NOT here: no querySelector, no
+  innerHTML, no fetch, no validation. Every dynamic bit is a BINDING:
+
+     {{ ... }}          show a ViewModel value
+     v-for              repeat markup for each item in a list
+     v-model            TWO-WAY bind an input to ViewModel state  ← the MVVM signature
+     :attr / v-bind     one-way bind an attribute
+     @click / v-on      call a ViewModel command
+     v-if / v-show      show/hide based on state
+
+  This is the core contrast with ConstantMVC, whose views are PHP that renders
+  HTML once per request. Here the View stays live and re-renders itself whenever
+  the ViewModel's data changes. See MVC-vs-MVVM.md for the full comparison.
+-->
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ConstantMVVM</title>
+    <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+
+    <!-- Tailwind CSS (Play CDN) — same zero-build styling as ConstantMVC. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: { extend: {
+                fontFamily: {
+                    display: ['"Space Grotesk"', 'ui-sans-serif', 'sans-serif'],
+                    sans:    ['Inter', 'ui-sans-serif', 'sans-serif'],
+                    mono:    ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+                },
+                colors: { ink: '#0B0F17', panel: '#111827', edge: '#1F2937' },
+            } },
+        };
+    </script>
+
+    <!-- Vue 3 (global build via CDN). Vue's reactivity is the "binder" of MVVM. -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+
+    <!-- [v-cloak] hides the un-bound template for the split second before Vue mounts. -->
+    <style>[v-cloak]{display:none}</style>
+</head>
+<body class="min-h-screen bg-ink font-sans text-slate-200 antialiased">
+
+    <!-- Everything inside #app is bound to the ViewModel. -->
+    <div id="app" v-cloak class="flex min-h-screen flex-col">
+
+        <!-- Nav -->
+        <header class="border-b border-edge bg-panel/60 backdrop-blur">
+            <nav class="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+                <a href="" class="flex items-center gap-3">
+                    <img src="assets/logo.svg" alt="" width="36" height="36" class="h-9 w-9">
+                    <span class="flex flex-col leading-none">
+                        <span class="font-display text-lg font-bold tracking-tight text-white">CONSTANT</span>
+                        <span class="font-mono text-[10px] uppercase tracking-[0.5em] text-violet-400">MVVM</span>
+                    </span>
+                </a>
+                <span class="hidden font-mono text-xs uppercase tracking-widest text-slate-500 sm:block">
+                    Vue · two-way binding · reactive state
+                </span>
+            </nav>
+        </header>
+
+        <main class="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
+
+            <!-- Flash notice: bound to the ViewModel's `flash` string. -->
+            <div v-if="flash"
+                 class="mb-6 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+                <span class="font-mono text-xs uppercase tracking-widest text-emerald-400">OK</span>
+                {{ flash }}
+            </div>
+
+            <!-- Header + Add command -->
+            <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                    <p class="font-mono text-xs uppercase tracking-[0.35em] text-violet-400">CRUD demo</p>
+                    <h1 class="mt-2 font-display text-3xl font-bold tracking-tight text-white">People</h1>
+                    <!-- {{ count }} is a computed value; it updates itself when the list changes. -->
+                    <p class="mt-1 text-sm text-slate-400">{{ count }} record{{ count === 1 ? '' : 's' }} in the browser store</p>
+                </div>
+                <button type="button" @click="openAdd"
+                    class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-violet-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-500/20 transition hover:from-sky-400 hover:to-violet-400">
+                    <span class="text-lg leading-none">+</span> Add person
+                </button>
+            </div>
+
+            <!-- Empty state -->
+            <div v-if="count === 0" class="rounded-2xl border border-dashed border-edge bg-panel/50 px-6 py-16 text-center">
+                <div class="mx-auto mb-4 h-1 w-16 rounded-full bg-gradient-to-r from-sky-500 to-violet-500"></div>
+                <h2 class="font-display text-lg font-semibold text-white">No people yet</h2>
+                <p class="mx-auto mt-1 max-w-sm text-sm text-slate-400">Add the first record to see reactive CRUD in action.</p>
+            </div>
+
+            <!-- Data table -->
+            <div v-else class="overflow-hidden rounded-2xl border border-edge bg-panel">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead>
+                            <tr class="border-b border-edge text-xs uppercase tracking-widest text-slate-500">
+                                <!-- Headers generated from the Schema — never hardcoded. -->
+                                <th v-for="(field, name) in fields" :key="name" class="px-5 py-3 font-mono font-medium">{{ field.label }}</th>
+                                <th class="px-5 py-3 font-mono font-medium">Added</th>
+                                <th class="px-5 py-3 text-right font-mono font-medium">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- One row per person; Vue keeps this list in sync automatically. -->
+                            <tr v-for="person in people" :key="person.id"
+                                class="border-b border-edge/60 transition last:border-0 hover:bg-white/5">
+                                <td v-for="(field, name) in fields" :key="name" class="px-5 py-3 text-slate-200">{{ person[name] }}</td>
+                                <td class="px-5 py-3 font-mono text-xs text-slate-500">{{ person.created_at }}</td>
+                                <td class="px-5 py-3">
+                                    <div class="flex justify-end gap-2">
+                                        <button type="button" @click="openEdit(person)"
+                                            class="rounded-md px-2.5 py-1 text-xs font-medium text-sky-400 transition hover:bg-sky-500/10">Edit</button>
+                                        <button type="button" @click="askDelete(person)"
+                                            class="rounded-md px-2.5 py-1 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10">Delete</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+
+        <footer class="border-t border-edge">
+            <div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-6 text-xs text-slate-500">
+                <span class="font-mono uppercase tracking-widest">ConstantMVVM</span>
+                <span class="font-mono">two-way data binding</span>
+            </div>
+        </footer>
+
+        <!-- ================================================================= -->
+        <!-- Add / Edit modal. The form inputs are TWO-WAY bound to form state. -->
+        <!-- ================================================================= -->
+        <div v-if="showForm" @click.self="closeForm"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <div class="w-full max-w-md rounded-2xl border border-edge bg-panel p-6 shadow-2xl">
+                <div class="mb-5 flex items-center justify-between">
+                    <!-- The title reacts to whether we're adding or editing. -->
+                    <h2 class="font-display text-lg font-semibold text-white">{{ isEditing ? 'Edit person' : 'Add person' }}</h2>
+                    <button type="button" @click="closeForm" class="text-slate-500 transition hover:text-slate-200">&times;</button>
+                </div>
+
+                <!-- @submit.prevent calls the command instead of doing a page POST. -->
+                <form @submit.prevent="save" class="space-y-4">
+                    <!-- Inputs generated from the Schema and bound with v-model. -->
+                    <label v-for="(field, name) in fields" :key="name" class="block">
+                        <span class="mb-1 block font-mono text-xs uppercase tracking-widest text-slate-400">{{ field.label }}</span>
+                        <input
+                            :type="field.input"
+                            v-model="form[name]"
+                            :maxlength="field.max"
+                            autocomplete="off"
+                            class="w-full rounded-lg border border-edge bg-ink px-3 py-2 text-slate-100 placeholder-slate-600 outline-none transition focus:border-violet-500 focus:ring-1 focus:ring-violet-500">
+                        <!-- Error text appears the instant validation runs — it's bound state. -->
+                        <span v-if="errors[name]" class="mt-1 block text-xs text-rose-400">{{ errors[name] }}</span>
+                    </label>
+
+                    <div class="flex justify-end gap-3 pt-2">
+                        <button type="button" @click="closeForm" class="rounded-lg px-4 py-2 text-sm text-slate-400 transition hover:text-slate-200">Cancel</button>
+                        <button type="submit" class="rounded-lg bg-gradient-to-r from-sky-500 to-violet-500 px-4 py-2 text-sm font-semibold text-white transition hover:from-sky-400 hover:to-violet-400">
+                            {{ isEditing ? 'Save changes' : 'Save person' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Delete confirmation modal -->
+        <div v-if="pendingDelete" @click.self="pendingDelete = null"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <div class="w-full max-w-md rounded-2xl border border-edge bg-panel p-6 shadow-2xl">
+                <h2 class="font-display text-lg font-semibold text-white">Delete person</h2>
+                <p class="mt-2 text-sm text-slate-400">
+                    Delete <span class="font-medium text-slate-200">{{ pendingDelete.first_name }} {{ pendingDelete.last_name }}</span>? This cannot be undone.
+                </p>
+                <div class="mt-6 flex justify-end gap-3">
+                    <button type="button" @click="pendingDelete = null" class="rounded-lg px-4 py-2 text-sm text-slate-400 transition hover:text-slate-200">Cancel</button>
+                    <button type="button" @click="confirmDelete" class="rounded-lg bg-rose-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-400">Delete</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Load order matters: Model (data) → ViewModel (state + commands, mounts the View). -->
+    <script src="app/schema.js"></script>
+    <script src="app/model.js"></script>
+    <script src="app/viewmodel.js"></script>
+</body>
+</html>
