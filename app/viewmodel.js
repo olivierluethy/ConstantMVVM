@@ -112,5 +112,11 @@ createApp({
             this.flash = message;
             setTimeout(() => { this.flash = ''; }, 2500);
         },
+
+        // A human label for a record, built from the Schema fields (no column
+        // name hardcoded — a rename in schema.js stays a single edit).
+        label(person) {
+            return this.names.map((name) => person[name]).join(' ').trim();
+        },
     },
 }).mount('#app');
